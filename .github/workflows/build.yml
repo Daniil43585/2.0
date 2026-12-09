@@ -1,40 +1,69 @@
-name: Build BrainBox AI 2.0 APK
+name: Build BrainBox AI APK
 
 on:
-  push:
-    branches: [main, master]
   workflow_dispatch:
-
-permissions:
-  contents: read
+  push:
+    branches: [ main, master ]
 
 jobs:
   build:
-    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Download repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Find Android project
+        shell: bash
+        run: |
+          echo "Searching for Gradle project..."
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+          PROJECT_DIR=$(find "$GITHUB_WORKSPACE" \
+            -type f \
+            -name "settings.gradle.kts" \
+            -not -path "*/.gradle/*" \
+            -printf '%h\n' | head -n 1)
+
+          if [ -z "$PROJECT_DIR" ]; then
+            PROJECT_DIR=$(find "$GITHUB_WORKSPACE" \
+              -type f -name "*.zip" | head -n 1)
+
+            if [ -z "$PROJECT_DIR" ]; then
+              echo "ERROR: No Gradle project or ZIP found!"
+              find "$GITHUB_WORKSPACE" -maxdepth 4 -type f
+              exit 1
+            fi
+
+            mkdir -p "$RUNNER_TEMP/project"
+            unzip -q "$PROJECT_DIR" -d "$RUNNER_TEMP/project"
+
+            PROJECT_DIR=$(find "$RUNNER_TEMP/project" \
+              -type f -name "settings.gradle.kts" \
+              -printf '%h\n' | head -n 1)
+          fi
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: settings.gradle.kts not found!"
+            exit 1
+          fi
+
+          echo "Project found: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build APK
+        run: gradle -p "$PROJECT_DIR" :app:assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: BrainBoxAI-2.0-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+          name: BrainBoxAI-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
